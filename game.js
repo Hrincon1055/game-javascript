@@ -15,6 +15,18 @@ function pressed(code) {
   return val;
 }
 
+const PREVENT = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
+
+window.addEventListener('keydown', (e) => {
+  if (PREVENT.includes(e.code)) e.preventDefault();
+  if (!keys[e.code]) justPressed[e.code] = true; // flanco: una vez por pulsación
+  keys[e.code] = true;
+});
+
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+});
+
 // ── Utils ─────────────────────────────────────────────────────────────────────
 const wrap = (v, max) => ((v % max) + max) % max;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
