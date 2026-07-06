@@ -66,6 +66,10 @@ const RADII = [0, 16, 30, 50]; // por tamaño 1, 2, 3
 const SPEEDS = [0, 85, 55, 32]; // velocidad base por tamaño
 const POINTS = [0, 100, 50, 20]; // puntos por tamaño
 
+// Power-up: disparo triple
+const TRIPLE_SHOT_DURATION = 10; // segundos activo
+const TRIPLE_SHOT_SPREAD = 0.26; // ~15° de abanico entre balas
+
 class Asteroid {
   constructor(x, y, size = 3) {
     this.x = x;
@@ -165,12 +169,19 @@ class Ship {
     this.y = wrap(this.y + this.vy * dt, H);
   }
 
-  tryShoot() {
+  tryShoot(tripleShot) {
     if (this.shootCooldown > 0 || this.dead) return [];
     this.shootCooldown = 0.2;
     const NOSE = 21;
     const ox = this.x + Math.cos(this.angle) * NOSE;
     const oy = this.y + Math.sin(this.angle) * NOSE;
+    if (tripleShot) {
+      return [
+        new Bullet(ox, oy, this.angle - TRIPLE_SHOT_SPREAD),
+        new Bullet(ox, oy, this.angle),
+        new Bullet(ox, oy, this.angle + TRIPLE_SHOT_SPREAD),
+      ];
+    }
     return [new Bullet(ox, oy, this.angle)];
   }
 
@@ -247,6 +258,10 @@ let ship, bullets, asteroids, particles;
 let score, lives, level;
 let state; // 'playing' | 'dead' | 'gameover'
 let deadTimer;
+let tripleShotTimer; // segundos restantes; 0 = inactivo
+// Garantía de aparición: cada nivel activa el power-up en un asteroide al azar
+let tripleShotKillCount; // asteroides destruidos en el nivel actual
+let tripleShotKillTarget; // en qué destrucción del nivel se activa (>= 1)
 
 function spawnAsteroids(count) {
   const SAFE_DIST = 130;
@@ -260,6 +275,15 @@ function spawnAsteroids(count) {
   }
 }
 
+// Elige, para el nivel recién iniciado, en qué destrucción (aleatoria) aparece
+// el disparo triple. Un asteroide grande produce 7 destrucciones al fragmentarse
+// del todo (1 + 2 + 4), así que hay spawnCount*7 oportunidades garantizadas por
+// nivel; apuntar a una de ellas asegura que aparezca al menos una vez por nivel.
+function armTripleShot(spawnCount) {
+  tripleShotKillCount = 0;
+  tripleShotKillTarget = randInt(1, spawnCount * 7);
+}
+
 function initGame() {
   ship = new Ship();
   bullets = [];
@@ -269,7 +293,9 @@ function initGame() {
   lives = 3;
   level = 1;
   state = 'playing';
+  tripleShotTimer = 0;
   spawnAsteroids(4);
+  armTripleShot(4);
 }
 
 function nextLevel() {
@@ -277,7 +303,9 @@ function nextLevel() {
   bullets = [];
   particles = [];
   ship.reset();
-  spawnAsteroids(3 + level);
+  const count = 3 + level;
+  spawnAsteroids(count);
+  armTripleShot(count);
 }
 
 function explode(x, y, count = 8) {
@@ -319,8 +347,10 @@ function update(dt) {
 
   // Disparar
   if (pressed('Space')) {
-    bullets.push(...ship.tryShoot());
+    bullets.push(...ship.tryShoot(tripleShotTimer > 0));
   }
+
+  if (tripleShotTimer > 0) tripleShotTimer -= dt;
 
   ship.update(dt);
   bullets.forEach((b) => b.update(dt));
@@ -340,6 +370,9 @@ function update(dt) {
         score += POINTS[a.size];
         explode(a.x, a.y, a.size * 5);
         newAsteroids.push(...a.split());
+        tripleShotKillCount++;
+        if (tripleShotKillCount === tripleShotKillTarget)
+          tripleShotTimer = TRIPLE_SHOT_DURATION;
       }
     }
   }
@@ -389,6 +422,13 @@ function drawHUD() {
   ctx.fillText(`NIVEL ${level}`, W / 2, 26);
 
   for (let i = 0; i < lives; i++) drawLifeIcon(W - 16 - i * 22, 18);
+
+  if (tripleShotTimer > 0) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#4ff';
+    ctx.fillText(`TRIPLE  ${Math.ceil(tripleShotTimer)}s`, 14, 46);
+    ctx.fillStyle = '#fff';
+  }
 }
 
 function drawOverlay(title, sub) {
